@@ -14,8 +14,8 @@ It runs two ways:
 
 - **stdio** — the agent spawns the process locally (classic MCP).
 - **HTTP (remote)** — run it once on a server and let many agents connect over
-  HTTPS with a bearer token. A live remote deployment runs on a Hetzner VPS,
-  exposed over HTTPS via Tailscale Funnel.
+  the network with a bearer token. A live remote deployment runs on a Hetzner
+  VPS, reachable from the owner's devices over a Tailscale network.
 
 ---
 
@@ -126,13 +126,34 @@ claude mcp add --transport http serper-remote https://YOUR_HOST/mcp \
 
 ### How the live deployment is wired
 
-The reference deployment runs on a Hetzner VPS:
+The reference deployment runs on a Hetzner VPS and is reachable over a
+[Tailscale](https://tailscale.com) network — no inbound ports are opened on the
+public internet:
 
-- The server listens on `127.0.0.1:8731` (never exposed directly).
-- It's kept alive by **pm2** (survives reboots).
-- **Tailscale Funnel** terminates TLS and proxies the public HTTPS URL to the
-  local port — no extra reverse proxy or open inbound firewall ports required.
-- A random `MCP_AUTH_TOKEN` gates every request.
+- The server binds to the VPS's **Tailscale IP** on port `8731`, so it's
+  reachable from the owner's other Tailscale devices but **not** from the
+  public Hetzner IP. Traffic rides Tailscale's encrypted WireGuard tunnel.
+- It's kept alive by **pm2** (`pm2 save` → survives reboots).
+- A random `MCP_AUTH_TOKEN` gates every request on top of the network-level
+  isolation.
+
+Clients connect with the VPS's Tailscale address, e.g.:
+
+```bash
+claude mcp add --transport http serper-remote http://<tailscale-ip>:8731/mcp \
+  --header "Authorization: Bearer YOUR_TOKEN"
+```
+
+**Want a public HTTPS URL instead?** Two one-time steps on the host:
+
+1. Enable Funnel for the tailnet in the Tailscale admin console.
+2. Grant the operator and start Funnel:
+   ```bash
+   sudo tailscale set --operator=$USER
+   tailscale funnel --bg 8731
+   ```
+   This serves `https://<host>.<tailnet>.ts.net/mcp` with a real Let's Encrypt
+   certificate, fronting the same local port.
 
 ### Configuration
 
